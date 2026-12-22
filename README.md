@@ -24,6 +24,7 @@ PYTHONPATH=python/src python -m cli.run_river_exploitability --algo cfr+
 ```
 
 Optimized C++ (river defaults):
+NOTE: project requires a C++20 compiler
 
 ```sh
 cmake -S cpp -B cpp/build

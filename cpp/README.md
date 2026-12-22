@@ -3,6 +3,7 @@
 This directory contains a stripped-down, performance-focused river solver. It targets CFR+, Linear CFR, and DCFR with alternating updates, a compact public tree, and vector-form showdown evaluation.
 
 ## Build
+NOTE: project requires a C++20 compiler
 
 ```sh
 cmake -S cpp -B cpp/build
