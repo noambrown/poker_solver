@@ -3,10 +3,28 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#include <bit>
+#include <cstdint>
 
 namespace {
 constexpr std::array<char, 13> kRanks{{'2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'}};
 constexpr std::array<char, 4> kSuits{{'c', 'd', 'h', 's'}};
+
+// Value (2..14) of the highest rank in a non-empty mask.
+inline int top(std::uint32_t m) { return std::bit_width(m) + 1; }
+
+// Mask without its highest bit (mask must be non-empty).
+inline std::uint32_t drop_top(std::uint32_t m) { return m ^ std::bit_floor(m); }
+
+// High card of the best straight in the mask, or 0 if there is none.
+inline int straight_high(std::uint32_t m) {
+    std::uint32_t w = (m << 1) | (m >> 12);   // bit 0 = ace playing low
+    w &= w >> 1;                              // runs of 2
+    w &= w >> 2;                              // runs of 4
+    w &= (m << 1 | m >> 12) >> 4;             // runs of 5
+    return w ? std::bit_width(w) + 4 : 0;
+}
+
 }
 
 int card_id(const std::string &card) {
@@ -63,125 +81,56 @@ std::vector<int> parse_board(const std::string &board) {
     return cards;
 }
 
-Strength evaluate_5(const std::array<int, 5> &cards) {
-    std::array<int, 5> ranks{};
-    std::array<int, 5> suits{};
-    for (std::size_t i = 0; i < 5; ++i) {
-        ranks[i] = cards[i] % 13 + 2;
-        suits[i] = cards[i] / 13;
-    }
-
-    std::array<int, 15> counts{};
-    counts.fill(0);
-    for (int rank : ranks) {
-        counts[rank] += 1;
-    }
-
-    std::vector<std::pair<int, int>> count_items;
-    count_items.reserve(5);
-    for (int rank = 2; rank <= 14; ++rank) {
-        if (counts[rank] > 0) {
-            count_items.push_back({rank, counts[rank]});
-        }
-    }
-    std::sort(count_items.begin(), count_items.end(), [](const auto &a, const auto &b) {
-        if (a.second != b.second) {
-            return a.second > b.second;
-        }
-        return a.first > b.first;
-    });
-
-    std::vector<int> ranks_sorted = {ranks.begin(), ranks.end()};
-    std::sort(ranks_sorted.begin(), ranks_sorted.end(), std::greater<int>());
-
-    bool is_flush = std::all_of(suits.begin(), suits.end(), [&](int suit) { return suit == suits[0]; });
-
-    std::vector<int> unique_ranks = ranks_sorted;
-    unique_ranks.erase(std::unique(unique_ranks.begin(), unique_ranks.end()), unique_ranks.end());
-    bool is_straight = false;
-    int straight_high = 0;
-    if (unique_ranks.size() == 5 && unique_ranks[0] - unique_ranks[4] == 4) {
-        is_straight = true;
-        straight_high = unique_ranks[0];
-    } else if (unique_ranks == std::vector<int>({14, 5, 4, 3, 2})) {
-        is_straight = true;
-        straight_high = 5;
-    }
-
-    Strength result{};
-    result.fill(0);
-
-    if (is_straight && is_flush) {
-        result = {8, straight_high, 0, 0, 0, 0};
-        return result;
-    }
-    if (count_items[0].second == 4) {
-        int quad = count_items[0].first;
-        int kicker = count_items[1].first;
-        result = {7, quad, kicker, 0, 0, 0};
-        return result;
-    }
-    if (count_items[0].second == 3 && count_items[1].second == 2) {
-        result = {6, count_items[0].first, count_items[1].first, 0, 0, 0};
-        return result;
-    }
-    if (is_flush) {
-        result = {5, ranks_sorted[0], ranks_sorted[1], ranks_sorted[2], ranks_sorted[3], ranks_sorted[4]};
-        return result;
-    }
-    if (is_straight) {
-        result = {4, straight_high, 0, 0, 0, 0};
-        return result;
-    }
-    if (count_items[0].second == 3) {
-        int trip = count_items[0].first;
-        std::vector<int> kickers;
-        for (std::size_t i = 1; i < count_items.size(); ++i) {
-            kickers.push_back(count_items[i].first);
-        }
-        std::sort(kickers.begin(), kickers.end(), std::greater<int>());
-        result = {3, trip, kickers[0], kickers[1], 0, 0};
-        return result;
-    }
-    if (count_items[0].second == 2 && count_items[1].second == 2) {
-        int high_pair = std::max(count_items[0].first, count_items[1].first);
-        int low_pair = std::min(count_items[0].first, count_items[1].first);
-        int kicker = count_items[2].first;
-        result = {2, high_pair, low_pair, kicker, 0, 0};
-        return result;
-    }
-    if (count_items[0].second == 2) {
-        int pair = count_items[0].first;
-        std::vector<int> kickers;
-        for (std::size_t i = 1; i < count_items.size(); ++i) {
-            kickers.push_back(count_items[i].first);
-        }
-        std::sort(kickers.begin(), kickers.end(), std::greater<int>());
-        result = {1, pair, kickers[0], kickers[1], kickers[2], 0};
-        return result;
-    }
-
-    result = {0, ranks_sorted[0], ranks_sorted[1], ranks_sorted[2], ranks_sorted[3], ranks_sorted[4]};
-    return result;
-}
-
 Strength evaluate_7(const std::array<int, 7> &cards) {
-    Strength best{};
-    best.fill(-1);
-    for (int a = 0; a < 7; ++a) {
-        for (int b = a + 1; b < 7; ++b) {
-            for (int c = b + 1; c < 7; ++c) {
-                for (int d = c + 1; d < 7; ++d) {
-                    for (int e = d + 1; e < 7; ++e) {
-                        std::array<int, 5> combo{{cards[a], cards[b], cards[c], cards[d], cards[e]}};
-                        Strength rank = evaluate_5(combo);
-                        if (rank > best) {
-                            best = rank;
-                        }
-                    }
-                }
-            }
-        }
+    std::uint32_t suits[4] = {};
+    std::uint32_t m1 = 0, m2 = 0, m3 = 0, m4 = 0;  // ranks seen >= 1, 2, 3, 4 times
+
+    for (int card : cards) {
+        const std::uint32_t bit = 1u << (card % 13);
+        suits[card / 13] |= bit;
+        m4 |= m3 & bit;
+        m3 |= m2 & bit;
+        m2 |= m1 & bit;
+        m1 |= bit;
     }
-    return best;
+
+    // With 7 cards, a flush rules out quads and full houses, so we can return early.
+    for (std::uint32_t s : suits) {
+        if (std::popcount(s) < 5) continue;
+        if (int high = straight_high(s)) return {8, high, 0, 0, 0, 0};
+        Strength r{5};
+        for (int i = 1; i <= 5; ++i, s = drop_top(s)) r[i] = top(s);
+        return r;
+    }
+
+    if (m4) return {7, top(m4), top(m1 & ~m4), 0, 0, 0};
+
+    if (m3) {
+        const std::uint32_t pairs = m2 & ~std::bit_floor(m3);  // includes a 2nd trips
+        if (pairs) return {6, top(m3), top(pairs), 0, 0, 0};
+    }
+
+    if (int high = straight_high(m1)) return {4, high, 0, 0, 0, 0};
+
+    if (m3) {
+        std::uint32_t k = m1 & ~m3;
+        return {3, top(m3), top(k), top(drop_top(k)), 0, 0};
+    }
+
+    if (std::popcount(m2) >= 2) {
+        const std::uint32_t rest = drop_top(m2);
+        const std::uint32_t k = m1 & ~(std::bit_floor(m2) | std::bit_floor(rest));
+        return {2, top(m2), top(rest), top(k), 0, 0};
+    }
+
+    if (m2) {
+        std::uint32_t k = m1 & ~m2;
+        const int a = top(k); k = drop_top(k);
+        const int b = top(k); k = drop_top(k);
+        return {1, top(m2), a, b, top(k), 0};
+    }
+
+    Strength r{0};
+    for (int i = 1; i <= 5; ++i, m1 = drop_top(m1)) r[i] = top(m1);
+    return r;
 }
